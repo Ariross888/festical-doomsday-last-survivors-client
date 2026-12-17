@@ -210,7 +210,8 @@ public sealed class BackendService : IDisposable
         [("34.187.190.254", 22724)] = 11720,
         [("34.187.190.254", 22725)] = 11720
     };
-
+    private AutoReconnectManager? _autoReconnect;
+    
     private readonly BlockingCollection<string> _commands = new();
     private readonly ConcurrentDictionary<string, Account> _accounts = new();
     private readonly object _outputLock = new();
