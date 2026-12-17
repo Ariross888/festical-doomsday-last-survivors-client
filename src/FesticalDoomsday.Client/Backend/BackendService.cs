@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using FesticalDoomsday.Client.Models;
 using FesticalDoomsday.Client.Services;
+using System.Threading.Tasks;
 
 namespace FesticalDoomsday.Client.Backend;
 
@@ -16,6 +17,11 @@ internal sealed class BackendCommand
 {
     public string Action { get; init; } = string.Empty;
     public string? Account { get; init; }
+    public TaskCompletionSource<AutoReconnectManager.Outcome>? ReconnectCompletion
+{
+    get;
+    init;
+}
     public string? CapturePath { get; init; }
     public string? CustomServerHost { get; init; }
     public bool? Enabled { get; init; }
@@ -1755,6 +1761,14 @@ public sealed class BackendService : IDisposable
                     }
                     catch (Exception exception)
                     {
+                    if (command.Action == "auto_reconnect")
+{
+    command.ReconnectCompletion?.TrySetResult(
+        exception is LoginSessionRejectedException
+            ? AutoReconnectManager.Outcome.AuthenticationRejected
+            : AutoReconnectManager.Outcome.TransientFailure);
+}
+
                         // Only an explicit rejected session requires re-login. Network
                         // failures remain ordinary connection failures.
                         if (command.Action == "connect")
@@ -1790,6 +1804,28 @@ public sealed class BackendService : IDisposable
                     CancelFarmAutoCycle();
                     Disconnect();
                     break;
+                    case "auto_reconnect":
+    if (_shutdown)
+    {
+        command.ReconnectCompletion?.TrySetResult(
+            AutoReconnectManager.Outcome.TransientFailure);
+        break;
+    }
+
+    if (_game is not null)
+    {
+        command.ReconnectCompletion?.TrySetResult(
+            AutoReconnectManager.Outcome.Connected);
+        break;
+    }
+
+    Connect(_lastCapturePath ?? string.Empty, _lastCustomServerHost);
+
+    command.ReconnectCompletion?.TrySetResult(
+        _game is not null
+            ? AutoReconnectManager.Outcome.Connected
+            : AutoReconnectManager.Outcome.TransientFailure);
+    break;
                 case "farm_auto_disconnect":
                     HandleFarmAutoDisconnect(command.AutoCycleGeneration);
                     break;
